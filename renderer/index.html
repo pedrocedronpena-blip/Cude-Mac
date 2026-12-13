@@ -141,6 +141,33 @@
           <button class="btn primary" id="save-settings">Guardar ajustes</button>
           <p id="save-status" class="tiny"></p>
         </div>
+        <div class="settings-card" id="vault-card">
+          <h2>4 · Bóveda Obsidian</h2>
+          <p>Cada noche, tu Muse sube la bóveda actualizada a la carpeta privada <strong>Muse-Boveda-Sync</strong> de Google Drive a las 22:45. Google Drive para Mac la descarga a tu Mac y Cude la recoge a la hora que elijas, guarda una copia de seguridad de tu bóveda actual y la sustituye por la nueva, sin cambiar la carpeta que Obsidian tiene abierta.</p>
+          <label class="check"><input type="checkbox" id="vault-sync-enabled" checked> Sincronización nocturna activada</label>
+          <div class="vault-field">
+            <span>Carpeta de tu bóveda local</span>
+            <div class="row">
+              <input id="vault-path" type="text" placeholder="/Users/tu-usuario/Documentos/Muse" autocomplete="off">
+              <button class="btn ghost" id="pick-vault-path">Elegir…</button>
+            </div>
+          </div>
+          <div class="vault-field">
+            <span>Carpeta Muse-Boveda-Sync de Google Drive (o el zip)</span>
+            <div class="row">
+              <input id="vault-drive-path" type="text" placeholder="~/Library/CloudStorage/GoogleDrive-…/Mi unidad/Muse-Boveda-Sync" autocomplete="off">
+              <button class="btn ghost" id="pick-drive-folder">Elegir carpeta…</button>
+              <button class="btn ghost" id="pick-drive-zip">Elegir zip…</button>
+            </div>
+          </div>
+          <div class="row vault-time-row">
+            <label>Hora de recogida <input id="vault-sync-time" type="time" value="23:00"></label>
+            <button class="btn primary" id="save-vault-settings">Guardar bóveda</button>
+            <button class="btn ghost" id="sync-vault-now">Sincronizar bóveda ahora</button>
+          </div>
+          <p id="vault-status" class="tiny">Todavía no se ha sincronizado desde Cude.</p>
+          <p class="tiny">Antes de sustituir nada, Cude comprueba que el zip contiene una bóveda válida y deja una copia fechada junto a la tuya; conserva solo las 3 últimas. Si Cude está cerrado a esa hora, sincroniza al abrirlo. Necesitas Google Drive para Mac con la misma cuenta donde Muse sube el zip.</p>
+        </div>
       </section>
     </main>
   </div>

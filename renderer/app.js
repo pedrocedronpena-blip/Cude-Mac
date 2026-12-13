@@ -5,7 +5,7 @@ const state = {
   currentFile: null,
   dirty: false,
   running: false,
-  settings: { model: 'muse-wonder-1.0', effort: 'high', contributorMode: false, hasApiKey: false }
+  settings: { model: 'muse-wonder-1.0', effort: 'high', contributorMode: false, hasApiKey: false, vaultSyncEnabled: true, vaultPath: '', vaultDrivePath: '', vaultSyncTime: '23:00', lastVaultSyncAt: '', lastVaultSyncResult: '' }
 };
 
 /* ---------- Navegación ---------- */
@@ -228,11 +228,44 @@ document.querySelectorAll('.chip').forEach((chip) => {
 });
 
 /* ---------- Ajustes ---------- */
+function formatVaultDate(iso) {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+function showVaultStatus(payload = {}) {
+  const status = $('#vault-status');
+  if (!status) return;
+  const last = formatVaultDate(payload.lastVaultSyncAt || state.settings.lastVaultSyncAt);
+  const message = payload.message || payload.lastVaultSyncResult || state.settings.lastVaultSyncResult || '';
+  const parts = [];
+  if (last) parts.push(`Última sincronización correcta: ${last}.`);
+  if (message) parts.push(message);
+  if (payload.lastVaultSyncBackupPath || state.settings.lastVaultSyncBackupPath) {
+    parts.push(`Copia de seguridad: ${payload.lastVaultSyncBackupPath || state.settings.lastVaultSyncBackupPath}`);
+  }
+  status.textContent = parts.join(' ') || 'Todavía no se ha sincronizado desde Cude.';
+  status.className = `tiny${payload.ok === false ? ' bad' : (last || payload.ok ? ' ok' : '')}`;
+  const button = $('#sync-vault-now');
+  if (button) button.disabled = Boolean(payload.running || payload.vaultSyncRunning);
+}
+
+function applyVaultSettings(settings) {
+  $('#vault-sync-enabled').checked = settings.vaultSyncEnabled !== false;
+  $('#vault-path').value = settings.vaultPath || '';
+  $('#vault-drive-path').value = settings.vaultDrivePath || '';
+  $('#vault-sync-time').value = settings.vaultSyncTime || '23:00';
+  showVaultStatus(settings.lastVaultSyncStatus || settings);
+}
+
 async function loadSettings() {
   state.settings = await window.cude.getSettings();
   $('#model-select').value = state.settings.model;
   $('#effort-select').value = state.settings.effort;
   $('#contributor-mode').checked = state.settings.contributorMode;
+  applyVaultSettings(state.settings);
   $('#key-status').textContent = state.settings.hasApiKey
     ? 'Hay una clave guardada (cifrada) en este Mac.'
     : 'Sin clave guardada: Cude usará tu sesión de «muse login».';
@@ -243,10 +276,13 @@ async function persistSettings(extra = {}) {
     model: $('#model-select').value,
     effort: $('#effort-select').value,
     contributorMode: $('#contributor-mode').checked,
+    vaultSyncEnabled: $('#vault-sync-enabled').checked,
+    vaultPath: $('#vault-path').value.trim(),
+    vaultDrivePath: $('#vault-drive-path').value.trim(),
+    vaultSyncTime: $('#vault-sync-time').value || '23:00',
     ...extra
   });
-  state.settings.contributorMode = $('#contributor-mode').checked;
-  state.settings.hasApiKey = result.hasApiKey;
+  state.settings = { ...state.settings, ...result, contributorMode: $('#contributor-mode').checked };
   return result;
 }
 
@@ -269,6 +305,34 @@ $('#clear-key').addEventListener('click', async () => {
   await persistSettings({ clearApiKey: true });
   $('#key-status').textContent = 'Clave borrada. Cude usará tu sesión de «muse login».';
 });
+$('#pick-vault-path').addEventListener('click', async () => {
+  const folder = await window.cude.pickVaultFolder('vault');
+  if (folder) $('#vault-path').value = folder;
+});
+$('#pick-drive-folder').addEventListener('click', async () => {
+  const folder = await window.cude.pickVaultFolder('drive');
+  if (folder) $('#vault-drive-path').value = folder;
+});
+$('#pick-drive-zip').addEventListener('click', async () => {
+  const zip = await window.cude.pickVaultZip();
+  if (zip) $('#vault-drive-path').value = zip;
+});
+$('#save-vault-settings').addEventListener('click', async () => {
+  await persistSettings();
+  showVaultStatus({ ok: true, message: 'Ajustes de la bóveda guardados.' });
+});
+$('#sync-vault-now').addEventListener('click', async () => {
+  await persistSettings();
+  showVaultStatus({ ok: true, running: true, message: 'Sincronizando la bóveda ahora…' });
+  const result = await window.cude.syncVaultNow();
+  state.settings = { ...state.settings, ...result };
+  showVaultStatus(result);
+});
+window.cude.onVaultSyncStatus((payload) => {
+  state.settings = { ...state.settings, ...payload };
+  showVaultStatus(payload);
+});
+
 $('#open-dev').addEventListener('click', () => window.cude.openExternal('https://dev.meta.ai'));
 document.querySelectorAll('[data-copy]').forEach((button) => {
   button.addEventListener('click', async () => {

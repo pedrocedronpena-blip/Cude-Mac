@@ -92,3 +92,13 @@ select:focus, #agent-prompt:focus, #api-key:focus { border-color: var(--accent);
 .link { background: none; border: 0; color: var(--accent); font-size: 14px; cursor: pointer; padding: 0; text-decoration: underline; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: #33333f; border-radius: 99px; border: 2px solid var(--bg); }
+.settings-card label.check { margin-bottom: 14px; }
+.vault-field { margin-bottom: 14px; }
+.vault-field > span { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+.vault-field input[type="text"] { flex: 1; min-width: 260px; background: var(--panel-2); border: 1px solid var(--border); color: var(--text); border-radius: 10px; padding: 9px 11px; font-size: 13px; outline: 0; font-family: "SF Mono", Menlo, monospace; }
+.vault-field input[type="text"]:focus { border-color: var(--accent); }
+.vault-time-row { margin-top: 4px; }
+.vault-time-row label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
+.vault-time-row input[type="time"] { background: var(--panel-2); border: 1px solid var(--border); color: var(--text); border-radius: 10px; padding: 8px 10px; font-size: 14px; outline: 0; color-scheme: dark; }
+#vault-status.ok { color: var(--green); }
+#vault-status.bad { color: var(--red); }

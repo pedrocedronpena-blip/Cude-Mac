@@ -4,9 +4,14 @@ const fs = require('fs');
 const fsp = require('fs/promises');
 const os = require('os');
 const path = require('path');
+const { isSyncDue, parseSyncTime, syncVault } = require('./vault-sync');
 
 let mainWindow = null;
 let cudeProcess = null;
+let vaultSyncRunning = false;
+let vaultSyncTimer = null;
+let vaultSyncRetryAt = 0;
+let lastVaultSyncStatus = null;
 
 const IGNORED_DIRS = new Set([
   '.git', 'node_modules', '.next', 'dist', 'build', 'out', 'target',
@@ -25,17 +30,45 @@ function settingsPath() {
   return path.join(app.getPath('userData'), 'settings.json');
 }
 
+const DEFAULT_SETTINGS = {
+  model: 'muse-wonder-1.0',
+  effort: 'high',
+  contributorMode: false,
+  apiKeyEncrypted: '',
+  vaultSyncEnabled: true,
+  vaultPath: '',
+  vaultDrivePath: '',
+  vaultSyncTime: '23:00',
+  lastVaultSyncAt: '',
+  lastVaultSyncZipMtimeMs: 0,
+  lastVaultSyncResult: '',
+  lastVaultSyncBackupPath: ''
+};
+
+function normalizeSettings(raw = {}) {
+  const settings = { ...DEFAULT_SETTINGS, ...(raw && typeof raw === 'object' ? raw : {}) };
+  settings.vaultSyncEnabled = settings.vaultSyncEnabled !== false;
+  settings.vaultPath = String(settings.vaultPath || '');
+  settings.vaultDrivePath = String(settings.vaultDrivePath || '');
+  settings.vaultSyncTime = parseSyncTime(settings.vaultSyncTime).label;
+  settings.lastVaultSyncAt = String(settings.lastVaultSyncAt || '');
+  settings.lastVaultSyncZipMtimeMs = Number(settings.lastVaultSyncZipMtimeMs || 0);
+  settings.lastVaultSyncResult = String(settings.lastVaultSyncResult || '');
+  settings.lastVaultSyncBackupPath = String(settings.lastVaultSyncBackupPath || '');
+  return settings;
+}
+
 function readSettings() {
   try {
-    return JSON.parse(fs.readFileSync(settingsPath(), 'utf8'));
+    return normalizeSettings(JSON.parse(fs.readFileSync(settingsPath(), 'utf8')));
   } catch {
-    return { model: 'muse-wonder-1.0', effort: 'high', contributorMode: false, apiKeyEncrypted: '' };
+    return normalizeSettings();
   }
 }
 
 function writeSettings(settings) {
   fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
-  fs.writeFileSync(settingsPath(), JSON.stringify(settings, null, 2), { mode: 0o600 });
+  fs.writeFileSync(settingsPath(), JSON.stringify(normalizeSettings(settings), null, 2), { mode: 0o600 });
 }
 
 function decryptApiKey(settings) {
@@ -124,6 +157,94 @@ function execFilePromise(file, args, options = {}) {
   });
 }
 
+function publicVaultSettings(settings = readSettings()) {
+  return {
+    vaultSyncEnabled: settings.vaultSyncEnabled,
+    vaultPath: settings.vaultPath,
+    vaultDrivePath: settings.vaultDrivePath,
+    vaultSyncTime: settings.vaultSyncTime,
+    lastVaultSyncAt: settings.lastVaultSyncAt,
+    lastVaultSyncResult: settings.lastVaultSyncResult,
+    lastVaultSyncBackupPath: settings.lastVaultSyncBackupPath,
+    vaultSyncRunning
+  };
+}
+
+function emitVaultSyncStatus(status) {
+  lastVaultSyncStatus = { ...status, at: new Date().toISOString() };
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('vault:syncStatus', lastVaultSyncStatus);
+  }
+}
+
+async function runVaultSync({ force = false, reason = 'manual' } = {}) {
+  if (vaultSyncRunning) {
+    return { ok: false, skipped: true, message: 'La sincronización de la bóveda ya está en marcha.' };
+  }
+  const settings = readSettings();
+  if (!settings.vaultPath || !settings.vaultDrivePath) {
+    const message = 'Configura en Ajustes la carpeta de tu bóveda y la carpeta de Google Drive.';
+    emitVaultSyncStatus({ ok: false, reason, message, ...publicVaultSettings(settings) });
+    return { ok: false, skipped: true, message };
+  }
+
+  vaultSyncRunning = true;
+  emitVaultSyncStatus({
+    ok: true,
+    running: true,
+    reason,
+    message: reason === 'manual' ? 'Sincronizando la bóveda ahora…' : 'Es la hora: recogiendo la bóveda actualizada de Drive…',
+    ...publicVaultSettings(settings)
+  });
+  try {
+    const result = await syncVault({
+      vaultPath: settings.vaultPath,
+      drivePath: settings.vaultDrivePath,
+      force,
+      lastZipMtimeMs: settings.lastVaultSyncZipMtimeMs
+    });
+    const next = readSettings();
+    if (!result.skipped) {
+      next.lastVaultSyncAt = result.syncedAt;
+      next.lastVaultSyncZipMtimeMs = result.zipMtimeMs;
+      next.lastVaultSyncBackupPath = result.backupPath || '';
+    }
+    next.lastVaultSyncResult = result.message;
+    writeSettings(next);
+    vaultSyncRetryAt = 0;
+    const payload = { ...result, reason, ...publicVaultSettings(next) };
+    emitVaultSyncStatus(payload);
+    return payload;
+  } catch (error) {
+    const next = readSettings();
+    next.lastVaultSyncResult = `Error: ${error.message || error}`;
+    writeSettings(next);
+    // Si Drive aún no ha descargado el zip, reintentamos en 10 minutos
+    // sin machacar el disco cada medio minuto.
+    vaultSyncRetryAt = Date.now() + 10 * 60 * 1000;
+    const payload = { ok: false, reason, message: next.lastVaultSyncResult, ...publicVaultSettings(next) };
+    emitVaultSyncStatus(payload);
+    return payload;
+  } finally {
+    vaultSyncRunning = false;
+  }
+}
+
+async function checkVaultSyncSchedule(reason = 'temporizador') {
+  const settings = readSettings();
+  if (!settings.vaultSyncEnabled || !settings.vaultPath || !settings.vaultDrivePath) return;
+  if (vaultSyncRunning || Date.now() < vaultSyncRetryAt) return;
+  if (!isSyncDue(new Date(), settings.vaultSyncTime, settings.lastVaultSyncAt)) return;
+  await runVaultSync({ force: false, reason });
+}
+
+function startVaultSyncTimer() {
+  if (vaultSyncTimer) clearInterval(vaultSyncTimer);
+  // Al abrir: si ya pasó la hora y hoy aún no se sincronizó, se recoge ahora.
+  setTimeout(() => { checkVaultSyncSchedule('al-abrir'); }, 2500);
+  vaultSyncTimer = setInterval(() => { checkVaultSyncSchedule('temporizador'); }, 30000);
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1440,
@@ -150,6 +271,7 @@ function createWindow() {
 
 app.whenReady().then(() => {
   createWindow();
+  startVaultSyncTimer();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
@@ -280,17 +402,24 @@ ipcMain.handle('settings:get', async () => {
     model: settings.model || 'muse-wonder-1.0',
     effort: settings.effort || 'high',
     contributorMode: Boolean(settings.contributorMode),
-    hasApiKey: Boolean(settings.apiKeyEncrypted)
+    hasApiKey: Boolean(settings.apiKeyEncrypted),
+    ...publicVaultSettings(settings),
+    lastVaultSyncStatus
   };
 });
 
 ipcMain.handle('settings:save', async (_event, incoming) => {
   const current = readSettings();
   const next = {
+    ...current,
     model: String(incoming.model || current.model || 'muse-wonder-1.0'),
     effort: String(incoming.effort || current.effort || 'high'),
-    contributorMode: Boolean(incoming.contributorMode),
-    apiKeyEncrypted: current.apiKeyEncrypted || ''
+    contributorMode: typeof incoming.contributorMode === 'boolean' ? incoming.contributorMode : Boolean(current.contributorMode),
+    apiKeyEncrypted: current.apiKeyEncrypted || '',
+    vaultSyncEnabled: typeof incoming.vaultSyncEnabled === 'boolean' ? incoming.vaultSyncEnabled : current.vaultSyncEnabled,
+    vaultPath: typeof incoming.vaultPath === 'string' ? incoming.vaultPath.trim() : current.vaultPath,
+    vaultDrivePath: typeof incoming.vaultDrivePath === 'string' ? incoming.vaultDrivePath.trim() : current.vaultDrivePath,
+    vaultSyncTime: typeof incoming.vaultSyncTime === 'string' ? parseSyncTime(incoming.vaultSyncTime).label : current.vaultSyncTime
   };
   if (typeof incoming.apiKey === 'string' && incoming.apiKey.trim()) {
     if (!safeStorage.isEncryptionAvailable()) {
@@ -300,8 +429,40 @@ ipcMain.handle('settings:save', async (_event, incoming) => {
   }
   if (incoming.clearApiKey) next.apiKeyEncrypted = '';
   writeSettings(next);
-  return { ok: true, hasApiKey: Boolean(next.apiKeyEncrypted) };
+  vaultSyncRetryAt = 0;
+  setTimeout(() => { checkVaultSyncSchedule('ajustes'); }, 500);
+  return { ok: true, hasApiKey: Boolean(next.apiKeyEncrypted), ...publicVaultSettings(next) };
 });
+
+ipcMain.handle('vault:pickFolder', async (_event, kind) => {
+  const titles = {
+    vault: 'Elige la carpeta de tu bóveda local de Obsidian',
+    drive: 'Elige la carpeta Muse-Boveda-Sync de Google Drive'
+  };
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: titles[kind] || 'Elige una carpeta',
+    properties: ['openDirectory', 'createDirectory']
+  });
+  if (result.canceled || result.filePaths.length === 0) return null;
+  return result.filePaths[0];
+});
+
+ipcMain.handle('vault:pickZip', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Elige Muse-boveda-actualizada.zip en Google Drive',
+    properties: ['openFile'],
+    filters: [{ name: 'Zip de la bóveda', extensions: ['zip'] }]
+  });
+  if (result.canceled || result.filePaths.length === 0) return null;
+  return result.filePaths[0];
+});
+
+ipcMain.handle('vault:syncNow', async () => runVaultSync({ force: true, reason: 'manual' }));
+
+ipcMain.handle('vault:status', async () => ({
+  ...publicVaultSettings(),
+  lastVaultSyncStatus
+}));
 
 ipcMain.handle('shell:openExternal', async (_event, url) => {
   if (!/^https:\/\//.test(String(url))) throw new Error('Enlace no permitido.');

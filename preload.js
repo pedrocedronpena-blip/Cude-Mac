@@ -13,6 +13,15 @@ contextBridge.exposeInMainWorld('cude', {
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: (settings) => ipcRenderer.invoke('settings:save', settings),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
+  pickVaultFolder: (kind) => ipcRenderer.invoke('vault:pickFolder', kind),
+  pickVaultZip: () => ipcRenderer.invoke('vault:pickZip'),
+  syncVaultNow: () => ipcRenderer.invoke('vault:syncNow'),
+  vaultStatus: () => ipcRenderer.invoke('vault:status'),
+  onVaultSyncStatus: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on('vault:syncStatus', listener);
+    return () => ipcRenderer.removeListener('vault:syncStatus', listener);
+  },
   onCudeOutput: (callback) => {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on('cude:output', listener);
