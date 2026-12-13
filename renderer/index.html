@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;">
+  <title>Muse Desktop — Cude</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <aside id="sidebar">
+      <div class="brand">
+        <div class="brand-mark">M</div>
+        <div>
+          <div class="brand-name">Muse</div>
+          <div class="brand-sub">Escritorio</div>
+        </div>
+      </div>
+      <nav>
+        <button class="nav-btn active" data-view="muse"><span class="nav-icon">✦</span> Muse</button>
+        <button class="nav-btn" data-view="cude"><span class="nav-icon">&lt;/&gt;</span> Cude <span class="nav-tag">código</span></button>
+        <button class="nav-btn" data-view="settings"><span class="nav-icon">⚙</span> Ajustes</button>
+      </nav>
+      <div class="sidebar-foot">
+        <div id="muse-status" class="status-pill">Comprobando Muse Code…</div>
+        <p class="tiny">La IA es la de Muse: tu agente personal en la pestaña Muse y Muse Code en Cude.</p>
+      </div>
+    </aside>
+    <main>
+      <section id="view-muse" class="view active">
+        <header class="view-head">
+          <div>
+            <h1>Tu Muse</h1>
+            <p>Tu agente personal, con tu cuenta y tu memoria, dentro de la app.</p>
+          </div>
+          <div class="head-actions">
+            <button id="muse-reload" class="btn ghost">Recargar</button>
+            <button id="muse-external" class="btn ghost">Abrir en el navegador</button>
+          </div>
+        </header>
+        <webview id="muse-webview" src="https://muse.ai" partition="persist:muse" allowpopups></webview>
+      </section>
+      <section id="view-cude" class="view">
+        <header class="view-head">
+          <div>
+            <h1>Cude</h1>
+            <p id="project-label">Abre la carpeta de un proyecto y pídele cosas a la IA de Muse, como en Claude Code pero con Muse.</p>
+          </div>
+          <div class="head-actions">
+            <button id="open-folder" class="btn primary">Abrir carpeta…</button>
+            <button id="git-info" class="btn ghost">Estado git</button>
+          </div>
+        </header>
+        <div id="cude-grid">
+          <div id="explorer" class="panel">
+            <div class="panel-title">Archivos</div>
+            <div id="tree" class="tree"><p class="empty">Todavía no hay carpeta abierta.</p></div>
+          </div>
+          <div id="editor-panel" class="panel">
+            <div class="panel-title">
+              <span id="editor-file">Sin archivo</span>
+              <span id="editor-dirty" class="dirty" hidden>● sin guardar</span>
+              <button id="save-file" class="btn small" disabled>Guardar (⌘S)</button>
+            </div>
+            <textarea id="editor" spellcheck="false" placeholder="Elige un archivo de la izquierda para verlo y editarlo aquí."></textarea>
+            <div id="terminal">
+              <div class="terminal-head"><span>Terminal del proyecto</span><span class="tiny">comandos tuyos, en la carpeta abierta</span></div>
+              <pre id="terminal-out"></pre>
+              <form id="terminal-form">
+                <span class="prompt-sign">$</span>
+                <input id="terminal-input" type="text" placeholder="npm test, git status, python3 main.py…" autocomplete="off">
+              </form>
+            </div>
+          </div>
+          <div id="agent-panel" class="panel">
+            <div class="panel-title">Pídeselo a Muse</div>
+            <div id="agent-log"><p class="empty">Aquí verás trabajar a Cude: lo que lee, lo que cambia y lo que comprueba.</p></div>
+            <div class="agent-controls">
+              <label>Modelo
+                <select id="model-select">
+                  <option value="muse-wonder-1.0">Muse Wonder 1.0 (el más potente)</option>
+                  <option value="muse-spark-1.2">Muse Spark 1.2 (rápido)</option>
+                </select>
+              </label>
+              <label>Razonamiento
+                <select id="effort-select">
+                  <option value="low">Bajo</option>
+                  <option value="medium">Medio</option>
+                  <option value="high" selected>Alto</option>
+                  <option value="max">Máximo</option>
+                </select>
+              </label>
+              <label class="check"><input type="checkbox" id="allow-write" checked> Permitir que edite archivos</label>
+              <p class="tiny">Sin marcar, Cude solo lee y responde: no toca nada.</p>
+              <textarea id="agent-prompt" rows="4" placeholder="Ej.: crea un juego de la serpiente en HTML, pruébalo y dime cómo abrirlo"></textarea>
+              <div class="agent-buttons">
+                <button id="run-cude" class="btn primary">▶ Que lo haga Cude</button>
+                <button id="stop-cude" class="btn danger" hidden>Detener</button>
+              </div>
+              <div class="quick-prompts">
+                <button class="chip" data-prompt="Explica qué hace este proyecto y cómo se ejecuta, en español y breve.">Explicar proyecto</button>
+                <button class="chip" data-prompt="Busca errores en este proyecto, corrígelos y comprueba que todo sigue funcionando.">Buscar y arreglar errores</button>
+                <button class="chip" data-prompt="Añade tests para lo más importante de este proyecto y ejecútalos.">Añadir tests</button>
+                <button class="chip" data-prompt="Mejora el diseño visual de este proyecto sin romper nada y compruébalo.">Mejorar diseño</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section id="view-settings" class="view">
+        <header class="view-head">
+          <div><h1>Ajustes</h1><p>Cómo se conecta Cude con la IA de Muse en tu Mac.</p></div>
+        </header>
+        <div class="settings-card">
+          <h2>1 · Muse Code en tu Mac</h2>
+          <p>Cude usa <strong>Muse Code</strong>, el agente de código oficial de Meta con los modelos Muse. Se instala una vez desde la Terminal:</p>
+          <code class="cmd">curl -fsSL https://dev.meta.ai/install.sh | sh</code>
+          <p>Y luego entras con tu cuenta:</p>
+          <code class="cmd">muse login</code>
+          <div class="row">
+            <button class="btn ghost" data-copy="curl -fsSL https://dev.meta.ai/install.sh | sh">Copiar instalación</button>
+            <button class="btn ghost" data-copy="muse login">Copiar login</button>
+            <button class="btn ghost" id="check-again">Comprobar otra vez</button>
+          </div>
+          <p id="settings-status" class="tiny"></p>
+        </div>
+        <div class="settings-card">
+          <h2>2 · O con clave de la Meta Model API</h2>
+          <p>Si prefieres pagar por uso en vez de suscripción, crea una clave en <button class="link" id="open-dev">dev.meta.ai</button> y pégala aquí. Se guarda cifrada en tu Mac y solo se usa para lanzar Muse Code.</p>
+          <div class="row">
+            <input id="api-key" type="password" placeholder="LLM_…" autocomplete="off">
+            <button class="btn primary" id="save-key">Guardar clave</button>
+            <button class="btn ghost" id="clear-key">Borrar clave</button>
+          </div>
+          <p id="key-status" class="tiny"></p>
+        </div>
+        <div class="settings-card">
+          <h2>3 · Privacidad</h2>
+          <label class="check"><input type="checkbox" id="contributor-mode"> Modo Contributor (Meta puede usar tus prompts y código para entrenar, a cambio de más uso)</label>
+          <p class="tiny">Desmarcado por defecto en Cude: tu código no se usa para entrenar.</p>
+          <button class="btn primary" id="save-settings">Guardar ajustes</button>
+          <p id="save-status" class="tiny"></p>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

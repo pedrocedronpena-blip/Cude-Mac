@@ -1,0 +1,36 @@
+{
+  "author": "MuseIAvideosMaker",
+  "build": {
+    "appId": "com.museiavideosmaker.musedesktop",
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**",
+      "assets/**",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [
+        "dmg",
+        "zip"
+      ]
+    },
+    "productName": "Muse Desktop"
+  },
+  "description": "Muse para escritorio con Cude, el apartado de código con la IA de Muse (Muse Code).",
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "license": "MIT",
+  "main": "main.js",
+  "name": "muse-desktop-cude",
+  "scripts": {
+    "check": "node --check main.js && node --check preload.js && node --check renderer/app.js",
+    "dist": "electron-builder --mac dmg zip",
+    "dist:dir": "electron-builder --mac dir",
+    "start": "electron ."
+  },
+  "version": "1.0.0"
+}
