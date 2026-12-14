@@ -4,6 +4,7 @@
     "appId": "com.museiavideosmaker.musedesktop",
     "files": [
       "main.js",
+      "cude-core.js",
       "vault-sync.js",
       "preload.js",
       "renderer/**",
@@ -15,24 +16,40 @@
       "target": [
         "dmg",
         "zip"
-      ]
+      ],
+      "icon": "assets/icon.png"
     },
-    "productName": "Muse Desktop"
+    "productName": "Cude",
+    "win": {
+      "target": [
+        "nsis",
+        "zip"
+      ],
+      "icon": "assets/icon.ico",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Cude"
+    }
   },
-  "description": "Muse para escritorio con Cude, el apartado de código con la IA de Muse (Muse Code).",
+  "description": "Cude para Windows y Mac: Muse como IA principal, OpenCode como agente de código gratuito, Gemini y Claude como IAs extra, Claude Code opcional y todo guardado en Obsidian.",
   "devDependencies": {
     "electron": "^33.2.0",
     "electron-builder": "^25.1.8"
   },
   "license": "MIT",
   "main": "main.js",
-  "name": "muse-desktop-cude",
+  "name": "cude-mac",
   "scripts": {
-    "check": "node --check main.js && node --check vault-sync.js && node --check preload.js && node --check renderer/app.js",
+    "check": "node --check main.js && node --check cude-core.js && node --check vault-sync.js && node --check preload.js && node --check renderer/app.js",
     "dist": "electron-builder --mac dmg zip",
-    "dist:dir": "electron-builder --mac dir",
+    "dist:dir": "electron-builder --win dir",
     "start": "electron .",
-    "test": "node tests/vault-sync.test.js"
+    "test": "node tests/vault-sync.test.js && node tests/cude-core.test.js",
+    "dist:mac": "electron-builder --mac dmg zip"
   },
-  "version": "1.1.0"
+  "version": "2.1.0"
 }

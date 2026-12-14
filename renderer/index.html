@@ -13,17 +13,20 @@
         <div class="brand-mark">M</div>
         <div>
           <div class="brand-name">Muse</div>
-          <div class="brand-sub">Escritorio</div>
+          <div class="brand-sub">Escritorio · Cude</div>
         </div>
       </div>
       <nav>
-        <button class="nav-btn active" data-view="muse"><span class="nav-icon">✦</span> Muse</button>
-        <button class="nav-btn" data-view="cude"><span class="nav-icon">&lt;/&gt;</span> Cude <span class="nav-tag">código</span></button>
+        <button class="nav-btn active" data-view="muse"><span class="nav-icon">✦</span> Muse <span class="nav-tag">IA principal</span></button>
+        <button class="nav-btn" data-view="cude"><span class="nav-icon">&lt;/&gt;</span> Cude <span class="nav-tag">OpenCode</span></button>
+        <button class="nav-btn" data-view="gemini"><span class="nav-icon">◆</span> Gemini <span class="nav-tag">2ª IA</span></button>
+        <button class="nav-btn" data-view="claude"><span class="nav-icon">✳</span> Claude <span class="nav-tag">3ª IA</span></button>
+        <button class="nav-btn" data-view="obsidian"><span class="nav-icon">⬢</span> Obsidian</button>
         <button class="nav-btn" data-view="settings"><span class="nav-icon">⚙</span> Ajustes</button>
       </nav>
       <div class="sidebar-foot">
-        <div id="muse-status" class="status-pill">Comprobando Muse Code…</div>
-        <p class="tiny">La IA es la de Muse: tu agente personal en la pestaña Muse y Muse Code en Cude.</p>
+        <div id="engine-status" class="status-pill">Comprobando OpenCode…</div>
+        <p class="tiny">Muse es tu IA principal. Cude programa con OpenCode (gratis, código abierto) y guarda todo en tu bóveda de Obsidian.</p>
       </div>
     </aside>
     <main>
@@ -34,17 +37,49 @@
             <p>Tu agente personal, con tu cuenta y tu memoria, dentro de la app.</p>
           </div>
           <div class="head-actions">
+            <button class="btn ghost note-btn" data-source="Muse">Guardar nota en Obsidian</button>
             <button id="muse-reload" class="btn ghost">Recargar</button>
             <button id="muse-external" class="btn ghost">Abrir en el navegador</button>
           </div>
         </header>
-        <webview id="muse-webview" src="https://muse.ai" partition="persist:muse" allowpopups></webview>
+        <webview class="ai-webview" id="muse-webview" src="https://muse.ai" partition="persist:muse" allowpopups></webview>
       </section>
+
+      <section id="view-gemini" class="view">
+        <header class="view-head">
+          <div>
+            <h1>Gemini</h1>
+            <p>Tu segunda IA, dentro de la app. Entra con tu cuenta de Google; la sesión se guarda.</p>
+          </div>
+          <div class="head-actions">
+            <button class="btn ghost note-btn" data-source="Gemini">Guardar nota en Obsidian</button>
+            <button class="btn ghost reload-btn" data-target="gemini-webview">Recargar</button>
+            <button class="btn ghost external-btn" data-url="https://gemini.google.com">Abrir en el navegador</button>
+          </div>
+        </header>
+        <webview class="ai-webview" id="gemini-webview" src="https://gemini.google.com" partition="persist:gemini" allowpopups></webview>
+      </section>
+
+      <section id="view-claude" class="view">
+        <header class="view-head">
+          <div>
+            <h1>Claude</h1>
+            <p>Tu tercera IA, dentro de la app. Entra con tu cuenta de Claude; la sesión se guarda.</p>
+          </div>
+          <div class="head-actions">
+            <button class="btn ghost note-btn" data-source="Claude">Guardar nota en Obsidian</button>
+            <button class="btn ghost reload-btn" data-target="claude-webview">Recargar</button>
+            <button class="btn ghost external-btn" data-url="https://claude.ai">Abrir en el navegador</button>
+          </div>
+        </header>
+        <webview class="ai-webview" id="claude-webview" src="https://claude.ai" partition="persist:claude" allowpopups></webview>
+      </section>
+
       <section id="view-cude" class="view">
         <header class="view-head">
           <div>
             <h1>Cude</h1>
-            <p id="project-label">Abre la carpeta de un proyecto y pídele cosas a la IA de Muse, como en Claude Code pero con Muse.</p>
+            <p id="project-label">Abre la carpeta de un proyecto y pídele cosas a OpenCode, el agente de código gratuito y de código abierto.</p>
           </div>
           <div class="head-actions">
             <button id="open-folder" class="btn primary">Abrir carpeta…</button>
@@ -60,7 +95,7 @@
             <div class="panel-title">
               <span id="editor-file">Sin archivo</span>
               <span id="editor-dirty" class="dirty" hidden>● sin guardar</span>
-              <button id="save-file" class="btn small" disabled>Guardar (⌘S)</button>
+              <button id="save-file" class="btn small" disabled>Guardar (Ctrl+S)</button>
             </div>
             <textarea id="editor" spellcheck="false" placeholder="Elige un archivo de la izquierda para verlo y editarlo aquí."></textarea>
             <div id="terminal">
@@ -73,25 +108,23 @@
             </div>
           </div>
           <div id="agent-panel" class="panel">
-            <div class="panel-title">Pídeselo a Muse</div>
-            <div id="agent-log"><p class="empty">Aquí verás trabajar a Cude: lo que lee, lo que cambia y lo que comprueba.</p></div>
+            <div class="panel-title">Pídeselo a Cude</div>
+            <div id="agent-log"><p class="empty">Aquí verás trabajar a Cude: lo que lee, lo que cambia y lo que comprueba. Cada sesión se guarda sola en tu bóveda de Obsidian.</p></div>
             <div class="agent-controls">
+              <label>Motor de código
+                <select id="engine-select">
+                  <option value="opencode">OpenCode (principal, gratuito)</option>
+                  <option value="claude-code">Claude Code (opcional, necesita licencia)</option>
+                </select>
+              </label>
+              <p id="engine-note" class="tiny"></p>
               <label>Modelo
-                <select id="model-select">
-                  <option value="muse-wonder-1.0">Muse Wonder 1.0 (el más potente)</option>
-                  <option value="muse-spark-1.2">Muse Spark 1.2 (rápido)</option>
-                </select>
+                <input id="model-input" type="text" list="model-list" autocomplete="off" spellcheck="false">
+                <datalist id="model-list"></datalist>
               </label>
-              <label>Razonamiento
-                <select id="effort-select">
-                  <option value="low">Bajo</option>
-                  <option value="medium">Medio</option>
-                  <option value="high" selected>Alto</option>
-                  <option value="max">Máximo</option>
-                </select>
-              </label>
-              <label class="check"><input type="checkbox" id="allow-write" checked> Permitir que edite archivos</label>
-              <p class="tiny">Sin marcar, Cude solo lee y responde: no toca nada.</p>
+              <p class="tiny" id="model-note">Modelos gratuitos de OpenCode incluidos, sin clave (con límites diarios). La lista cambia: escribe el que quieras o elige uno.</p>
+              <label class="check"><input type="checkbox" id="allow-write"> Permitir cambios en los archivos</label>
+              <p class="tiny">Sin marcar, Cude trabaja en modo plan: solo lee, analiza y propone. Marcado, puede editar y ejecutar.</p>
               <textarea id="agent-prompt" rows="4" placeholder="Ej.: crea un juego de la serpiente en HTML, pruébalo y dime cómo abrirlo"></textarea>
               <div class="agent-buttons">
                 <button id="run-cude" class="btn primary">▶ Que lo haga Cude</button>
@@ -107,43 +140,40 @@
           </div>
         </div>
       </section>
-      <section id="view-settings" class="view">
+
+      <section id="view-obsidian" class="view scroll-view">
         <header class="view-head">
-          <div><h1>Ajustes</h1><p>Cómo se conecta Cude con la IA de Muse en tu Mac.</p></div>
+          <div>
+            <h1>Obsidian</h1>
+            <p>Todo lo que hagas con Muse, Gemini, Claude y los motores de código queda guardado en tu bóveda.</p>
+          </div>
         </header>
         <div class="settings-card">
-          <h2>1 · Muse Code en tu Mac</h2>
-          <p>Cude usa <strong>Muse Code</strong>, el agente de código oficial de Meta con los modelos Muse. Se instala una vez desde la Terminal:</p>
-          <code class="cmd">curl -fsSL https://dev.meta.ai/install.sh | sh</code>
-          <p>Y luego entras con tu cuenta:</p>
-          <code class="cmd">muse login</code>
-          <div class="row">
-            <button class="btn ghost" data-copy="curl -fsSL https://dev.meta.ai/install.sh | sh">Copiar instalación</button>
-            <button class="btn ghost" data-copy="muse login">Copiar login</button>
-            <button class="btn ghost" id="check-again">Comprobar otra vez</button>
+          <h2>Guardar una nota rápida</h2>
+          <p>Escribe o pega aquí lo que quieras conservar de cualquier IA y se guarda en <strong>03-Herramientas-IA/Cude/Notas/</strong> de tu bóveda. Las sesiones de Cude se guardan solas en <strong>03-Herramientas-IA/Cude/Sesiones/</strong>.</p>
+          <div class="vault-field">
+            <span>Origen</span>
+            <select id="note-source">
+              <option>Muse</option>
+              <option>Gemini</option>
+              <option>Claude</option>
+              <option>Cude</option>
+            </select>
           </div>
-          <p id="settings-status" class="tiny"></p>
-        </div>
-        <div class="settings-card">
-          <h2>2 · O con clave de la Meta Model API</h2>
-          <p>Si prefieres pagar por uso en vez de suscripción, crea una clave en <button class="link" id="open-dev">dev.meta.ai</button> y pégala aquí. Se guarda cifrada en tu Mac y solo se usa para lanzar Muse Code.</p>
-          <div class="row">
-            <input id="api-key" type="password" placeholder="LLM_…" autocomplete="off">
-            <button class="btn primary" id="save-key">Guardar clave</button>
-            <button class="btn ghost" id="clear-key">Borrar clave</button>
+          <div class="vault-field">
+            <span>Título</span>
+            <input id="note-title" type="text" placeholder="Ej.: Idea de Gemini para el menú de la bolsa" autocomplete="off">
           </div>
-          <p id="key-status" class="tiny"></p>
-        </div>
-        <div class="settings-card">
-          <h2>3 · Privacidad</h2>
-          <label class="check"><input type="checkbox" id="contributor-mode"> Modo Contributor (Meta puede usar tus prompts y código para entrenar, a cambio de más uso)</label>
-          <p class="tiny">Desmarcado por defecto en Cude: tu código no se usa para entrenar.</p>
-          <button class="btn primary" id="save-settings">Guardar ajustes</button>
-          <p id="save-status" class="tiny"></p>
+          <div class="vault-field">
+            <span>Texto</span>
+            <textarea id="note-text" rows="6" placeholder="Pega aquí la respuesta o escribe tu nota…"></textarea>
+          </div>
+          <button class="btn primary" id="save-note">Guardar nota en Obsidian</button>
+          <p id="note-status" class="tiny"></p>
         </div>
         <div class="settings-card" id="vault-card">
-          <h2>4 · Bóveda Obsidian</h2>
-          <p>Cada noche, tu Muse sube la bóveda actualizada a la carpeta privada <strong>Muse-Boveda-Sync</strong> de Google Drive a las 22:45. Google Drive para Mac la descarga a tu Mac y Cude la recoge a la hora que elijas, guarda una copia de seguridad de tu bóveda actual y la sustituye por la nueva, sin cambiar la carpeta que Obsidian tiene abierta.</p>
+          <h2>Bóveda y sincronización nocturna</h2>
+          <p>Cada noche, tu Muse sube la bóveda actualizada a la carpeta privada <strong>Muse-Boveda-Sync</strong> de Google Drive a las 22:30. Google Drive para escritorio la descarga a tu ordenador y Cude la recoge a la hora que elijas, guarda una copia de seguridad de tu bóveda actual y la sustituye por la nueva, sin cambiar la carpeta que Obsidian tiene abierta.</p>
           <label class="check"><input type="checkbox" id="vault-sync-enabled" checked> Sincronización nocturna activada</label>
           <div class="vault-field">
             <span>Carpeta de tu bóveda local</span>
@@ -166,7 +196,49 @@
             <button class="btn ghost" id="sync-vault-now">Sincronizar bóveda ahora</button>
           </div>
           <p id="vault-status" class="tiny">Todavía no se ha sincronizado desde Cude.</p>
-          <p class="tiny">Antes de sustituir nada, Cude comprueba que el zip contiene una bóveda válida y deja una copia fechada junto a la tuya; conserva solo las 3 últimas. Si Cude está cerrado a esa hora, sincroniza al abrirlo. Necesitas Google Drive para Mac con la misma cuenta donde Muse sube el zip.</p>
+          <p class="tiny">Antes de sustituir nada, Cude comprueba que el zip contiene una bóveda válida y deja una copia fechada junto a la tuya; conserva solo las 3 últimas. Si Cude está cerrado a esa hora, sincroniza al abrirlo. Necesitas Google Drive para escritorio con la misma cuenta donde Muse sube el zip.</p>
+        </div>
+      </section>
+
+      <section id="view-settings" class="view scroll-view">
+        <header class="view-head">
+          <div><h1>Ajustes</h1><p>Motores de código y claves opcionales. Sin claves, Cude ya funciona con los modelos gratuitos de OpenCode.</p></div>
+        </header>
+        <div class="settings-card">
+          <h2>1 · OpenCode (motor principal, gratuito)</h2>
+          <p>OpenCode es el agente de código de código abierto (MIT) que lleva Cude. Trae modelos gratuitos incluidos, sin cuenta ni clave, con límites diarios. Se instala una vez con su instalador oficial:</p>
+          <code class="cmd" id="opencode-install-cmd">curl -fsSL https://opencode.ai/v2/install | bash</code>
+          <div class="row">
+            <button class="btn primary" id="install-opencode">Instalar OpenCode</button>
+            <button class="btn ghost" id="copy-opencode-cmd" data-copy="curl -fsSL https://opencode.ai/v2/install | bash">Copiar comando</button>
+            <button class="btn ghost" id="check-again">Comprobar otra vez</button>
+          </div>
+          <pre id="install-out" class="install-out" hidden></pre>
+          <p id="opencode-status" class="tiny"></p>
+          <div class="vault-field">
+            <span>Modelo por defecto de OpenCode</span>
+            <input id="default-model" type="text" list="model-list" autocomplete="off" spellcheck="false">
+          </div>
+        </div>
+        <div class="settings-card">
+          <h2>2 · Claude Code (segundo motor, opcional)</h2>
+          <p>Claude Code queda como motor alternativo para cuando tengas licencia de Claude. No hace falta para nada: sin él, Cude trabaja con OpenCode.</p>
+          <p id="claude-code-status" class="tiny"></p>
+          <div class="vault-field">
+            <span>Modelo de Claude Code (vacío = el suyo por defecto)</span>
+            <input id="claude-model" type="text" placeholder="Ej.: sonnet" autocomplete="off" spellcheck="false">
+          </div>
+        </div>
+        <div class="settings-card">
+          <h2>3 · Claves opcionales para OpenCode</h2>
+          <p>Solo si quieres usar tus propios proveedores dentro de OpenCode: Gemini (segunda IA), Claude/Anthropic (tercera IA), Groq u OpenRouter. Se guardan cifradas en tu ordenador y nunca se escriben en la bóveda. Sin claves, mandan los modelos gratuitos.</p>
+          <div class="key-grid" id="key-grid"></div>
+          <p id="key-status" class="tiny"></p>
+        </div>
+        <div class="settings-card">
+          <h2>4 · Guardar</h2>
+          <button class="btn primary" id="save-settings">Guardar ajustes</button>
+          <p id="save-status" class="tiny"></p>
         </div>
       </section>
     </main>

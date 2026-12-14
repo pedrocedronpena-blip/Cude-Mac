@@ -102,3 +102,32 @@ select:focus, #agent-prompt:focus, #api-key:focus { border-color: var(--accent);
 .vault-time-row input[type="time"] { background: var(--panel-2); border: 1px solid var(--border); color: var(--text); border-radius: 10px; padding: 8px 10px; font-size: 14px; outline: 0; color-scheme: dark; }
 #vault-status.ok { color: var(--green); }
 #vault-status.bad { color: var(--red); }
+
+/* v2: pestañas de IA, Obsidian y ajustes de motores */
+.ai-webview { flex: 1; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: #fff; }
+.scroll-view { overflow: auto; }
+.tiny.ok { color: var(--green); }
+.tiny.bad { color: var(--red); }
+#model-input, #default-model, #claude-model, #note-title, #note-source {
+  background: var(--panel-2); border: 1px solid var(--border); color: var(--text);
+  border-radius: 10px; padding: 9px 11px; font-size: 14px; outline: 0; font-family: inherit; width: 100%;
+}
+#model-input { font-family: "SF Mono", Menlo, monospace; font-size: 12.5px; }
+#note-text {
+  width: 100%; background: var(--panel-2); border: 1px solid var(--border); color: var(--text);
+  border-radius: 10px; padding: 11px; font-size: 14px; outline: 0; font-family: inherit; resize: vertical; line-height: 1.55;
+}
+#model-input:focus, #default-model:focus, #claude-model:focus, #note-title:focus, #note-text:focus { border-color: var(--accent); }
+.install-out {
+  background: #0c0c10; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
+  font-family: "SF Mono", Menlo, monospace; font-size: 12px; line-height: 1.55; color: #c9f7dd;
+  max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; margin-top: 12px;
+}
+.key-grid { display: flex; flex-direction: column; gap: 10px; }
+.key-row { display: flex; gap: 8px; align-items: center; }
+.key-label { width: 170px; flex-shrink: 0; font-size: 14px; color: var(--text); }
+.key-row input {
+  flex: 1; min-width: 200px; background: var(--panel-2); border: 1px solid var(--border);
+  color: var(--text); border-radius: 10px; padding: 9px 11px; font-size: 14px; outline: 0; font-family: inherit;
+}
+.key-row input:focus { border-color: var(--accent); }

@@ -5,6 +5,7 @@ const fsp = require('fs/promises');
 const os = require('os');
 const path = require('path');
 const { isSyncDue, parseSyncTime, syncVault } = require('./vault-sync');
+const core = require('./cude-core');
 
 let mainWindow = null;
 let cudeProcess = null;
@@ -31,10 +32,10 @@ function settingsPath() {
 }
 
 const DEFAULT_SETTINGS = {
-  model: 'muse-wonder-1.0',
-  effort: 'high',
-  contributorMode: false,
-  apiKeyEncrypted: '',
+  engine: 'opencode',
+  opencodeModel: core.DEFAULT_OPENCODE_MODEL,
+  claudeModel: '',
+  providerKeysEncrypted: {},
   vaultSyncEnabled: true,
   vaultPath: '',
   vaultDrivePath: '',
@@ -47,6 +48,13 @@ const DEFAULT_SETTINGS = {
 
 function normalizeSettings(raw = {}) {
   const settings = { ...DEFAULT_SETTINGS, ...(raw && typeof raw === 'object' ? raw : {}) };
+  settings.engine = core.normalizeEngine(settings.engine);
+  settings.opencodeModel = String(settings.opencodeModel || core.DEFAULT_OPENCODE_MODEL);
+  settings.claudeModel = String(settings.claudeModel || '');
+  settings.providerKeysEncrypted = (settings.providerKeysEncrypted && typeof settings.providerKeysEncrypted === 'object')
+    ? settings.providerKeysEncrypted : {};
+  // Migración v1: fuera el motor anterior y su clave; no se conserva nada de eso.
+  delete settings.model; delete settings.effort; delete settings.contributorMode; delete settings.apiKeyEncrypted;
   settings.vaultSyncEnabled = settings.vaultSyncEnabled !== false;
   settings.vaultPath = String(settings.vaultPath || '');
   settings.vaultDrivePath = String(settings.vaultDrivePath || '');
@@ -71,14 +79,18 @@ function writeSettings(settings) {
   fs.writeFileSync(settingsPath(), JSON.stringify(normalizeSettings(settings), null, 2), { mode: 0o600 });
 }
 
-function decryptApiKey(settings) {
-  if (!settings.apiKeyEncrypted) return '';
-  try {
-    if (safeStorage.isEncryptionAvailable()) {
-      return safeStorage.decryptString(Buffer.from(settings.apiKeyEncrypted, 'base64'));
-    }
-  } catch { /* clave no legible: se ignora y manda el login de Muse Code */ }
-  return '';
+function decryptProviderKeys(settings) {
+  const keys = {};
+  for (const provider of core.PROVIDERS) {
+    const encrypted = settings.providerKeysEncrypted && settings.providerKeysEncrypted[provider];
+    if (!encrypted) continue;
+    try {
+      if (safeStorage.isEncryptionAvailable()) {
+        keys[provider] = safeStorage.decryptString(Buffer.from(encrypted, 'base64'));
+      }
+    } catch { /* clave no legible: se ignora, los modelos gratuitos siguen */ }
+  }
+  return keys;
 }
 
 function assertInsideWorkspace(root, target) {
@@ -121,31 +133,86 @@ async function buildTree(root, dir, depth, counter) {
   return nodes;
 }
 
-function museCandidates() {
+function binaryCandidates(name) {
   const home = os.homedir();
-  return [
-    process.env.MUSE_BIN,
-    path.join(home, '.local', 'bin', 'muse'),
-    '/opt/homebrew/bin/muse',
-    '/usr/local/bin/muse',
-    'muse'
-  ].filter(Boolean);
+  if (process.platform === 'win32') {
+    const appData = process.env.APPDATA || path.join(home, 'AppData', 'Roaming');
+    const localAppData = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
+    const knownWin = {
+      opencode: [
+        process.env.OPENCODE_BIN,
+        path.join(home, '.opencode', 'bin', 'opencode.exe'),
+        path.join(appData, 'npm', 'opencode.cmd'),
+        path.join(localAppData, 'Programs', 'opencode', 'opencode.exe'),
+        path.join(home, 'scoop', 'shims', 'opencode.exe')
+      ],
+      claude: [
+        process.env.CLAUDE_BIN,
+        path.join(home, '.local', 'bin', 'claude.exe'),
+        path.join(appData, 'npm', 'claude.cmd'),
+        path.join(home, 'scoop', 'shims', 'claude.exe')
+      ]
+    }[name] || [];
+    return knownWin.filter(Boolean);
+  }
+  const known = {
+    opencode: [process.env.OPENCODE_BIN, path.join(home, '.opencode', 'bin', 'opencode')],
+    claude: [process.env.CLAUDE_BIN, path.join(home, '.local', 'bin', 'claude'), path.join(home, '.claude', 'local', 'claude')]
+  }[name] || [];
+  return [...known, `/opt/homebrew/bin/${name}`, `/usr/local/bin/${name}`].filter(Boolean);
 }
 
-function findMuseBinary() {
-  for (const candidate of museCandidates()) {
-    if (candidate === 'muse') continue;
-    try {
-      fs.accessSync(candidate, fs.constants.X_OK);
-      return candidate;
-    } catch { /* sigue probando */ }
+/* En Windows, los lanzadores .cmd/.bat de npm no se pueden ejecutar
+   directamente con spawn: hay que pasar por cmd.exe con los argumentos
+   entrecomillados. */
+function quoteWinArg(arg) {
+  const text = String(arg);
+  if (!/[\s"&|<>^%]/.test(text)) return text;
+  return '"' + text.replace(/"/g, '\\"') + '"';
+}
+
+function spawnBinary(binary, args, options = {}) {
+  if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(binary)) {
+    const line = [quoteWinArg(binary), ...args.map(quoteWinArg)].join(' ');
+    return spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', line], options);
   }
-  return 'muse'; // último recurso: que lo resuelva el PATH
+  if (process.platform === 'win32' && !/[\\/]/.test(binary)) {
+    // Nombre suelto (opencode, claude, git): que lo resuelva el PATH de Windows.
+    const line = [binary, ...args.map(quoteWinArg)].join(' ');
+    return spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', line], options);
+  }
+  return spawn(binary, args, options);
+}
+
+function findBinary(name) {
+  for (const candidate of binaryCandidates(name)) {
+    try { fs.accessSync(candidate, fs.constants.X_OK); return candidate; } catch { /* sigue */ }
+  }
+  return name; // último recurso: que lo resuelva el PATH
+}
+
+async function detectEngine(engine) {
+  const id = core.normalizeEngine(engine);
+  const binary = findBinary(id === 'claude-code' ? 'claude' : 'opencode');
+  const result = await execFilePromise(binary, ['--version'], { timeout: 8000 });
+  return core.engineState(id, {
+    installed: result.ok,
+    binary,
+    version: (result.stdout || result.stderr).trim().split('\n')[0] || ''
+  });
 }
 
 function execFilePromise(file, args, options = {}) {
   return new Promise((resolve) => {
-    execFile(file, args, { timeout: 15000, maxBuffer: 4 * 1024 * 1024, ...options }, (error, stdout, stderr) => {
+    const needsShell = process.platform === 'win32' && (/\.(cmd|bat)$/i.test(file) || !/[\\/]/.test(file));
+    const run = needsShell
+      ? (cb) => {
+          const line = [quoteWinArg(file), ...args.map(quoteWinArg)].join(' ');
+          execFile(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', line],
+            { timeout: 15000, maxBuffer: 4 * 1024 * 1024, ...options }, cb);
+        }
+      : (cb) => execFile(file, args, { timeout: 15000, maxBuffer: 4 * 1024 * 1024, ...options }, cb);
+    run((error, stdout, stderr) => {
       resolve({
         ok: !error,
         code: error && typeof error.code === 'number' ? error.code : 0,
@@ -315,35 +382,74 @@ ipcMain.handle('file:write', async (_event, root, file, content) => {
   return { ok: true, path: target };
 });
 
-ipcMain.handle('muse:status', async () => {
-  const binary = findMuseBinary();
-  const result = await execFilePromise(binary, ['--version']);
-  return {
-    installed: result.ok,
-    binary,
-    version: (result.stdout || result.stderr).trim().split('\n')[0] || '',
-    error: result.ok ? '' : 'No se encontró Muse Code en este Mac.'
-  };
+
+ipcMain.handle('engines:status', async () => ({
+  opencode: await detectEngine('opencode'),
+  claudeCode: await detectEngine('claude-code')
+}));
+
+let installProcess = null;
+ipcMain.handle('opencode:install', async (event) => {
+  if (installProcess) return { ok: false, message: 'La instalación de OpenCode ya está en marcha.' };
+  const isWin = process.platform === 'win32';
+  const command = isWin ? 'npm install -g @opencode/cli' : 'curl -fsSL https://opencode.ai/v2/install | bash';
+  return new Promise((resolve) => {
+    const send = (text) => {
+      if (!event.sender.isDestroyed()) event.sender.send('opencode:installOutput', { text });
+    };
+    send(`$ ${command}
+`);
+    installProcess = isWin
+      ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', command], { env: process.env })
+      : spawn('/bin/bash', ['-lc', command], { env: process.env });
+    installProcess.stdout.on('data', (chunk) => send(chunk.toString()));
+    installProcess.stderr.on('data', (chunk) => send(chunk.toString()));
+    installProcess.on('error', (error) => {
+      installProcess = null;
+      resolve({ ok: false, message: `No se pudo instalar OpenCode: ${error.message}` });
+    });
+    installProcess.on('close', async (code) => {
+      installProcess = null;
+      const status = await detectEngine('opencode');
+      resolve({
+        ok: code === 0 && status.installed,
+        code,
+        status,
+        message: status.installed
+          ? 'OpenCode instalado y listo. Ya puedes pedirle cosas en Cude, con modelos gratuitos y sin clave.'
+          : 'La instalación terminó pero aún no se detecta OpenCode. Cierra y abre Cude, o instala desde la Terminal con el comando de Ajustes.'
+      });
+    });
+  });
 });
+
+async function changedFiles(root) {
+  const result = await execFilePromise('git', ['-C', root, 'status', '--porcelain'], { timeout: 8000 });
+  if (!result.ok) return [];
+  return result.stdout.split('\n').map((line) => line.trim()).filter(Boolean).slice(0, 200);
+}
 
 ipcMain.handle('cude:run', async (event, options) => {
   if (cudeProcess) throw new Error('Cude ya está trabajando. Espera a que termine o pulsa Detener.');
-  const { root, prompt, model, effort, allowWrite, contributorMode } = options || {};
+  const { root, prompt, allowWrite } = options || {};
   if (!root) throw new Error('Primero abre la carpeta de un proyecto.');
   if (!prompt || !String(prompt).trim()) throw new Error('Escribe qué quieres que haga Cude.');
 
   const settings = readSettings();
-  const apiKey = decryptApiKey(settings);
-  const binary = findMuseBinary();
-  const args = ['exec', '--workspace', root];
-  if (model) args.push('--model', String(model));
-  if (effort) args.push('--reasoning-effort', String(effort));
-  if (!allowWrite) args.push('--disable-write');
-  args.push('--contributor-mode', contributorMode ? 'on' : 'off');
-  args.push(String(prompt));
-
-  const env = { ...process.env };
-  if (apiKey) env.META_API_KEY = apiKey;
+  const engine = core.normalizeEngine(options.engine || settings.engine);
+  const model = engine === 'claude-code'
+    ? String(options.model != null ? options.model : settings.claudeModel || '').trim()
+    : String(options.model || settings.opencodeModel || core.DEFAULT_OPENCODE_MODEL).trim();
+  const status = await detectEngine(engine);
+  if (!status.installed) {
+    throw new Error(engine === 'claude-code'
+      ? 'Claude Code no está instalado o no tienes licencia todavía. Es opcional: cambia el motor a OpenCode y sigue trabajando.'
+      : 'OpenCode no está instalado todavía. Ve a Ajustes y pulsa «Instalar OpenCode» (instalador oficial), luego vuelve aquí.');
+  }
+  const keys = decryptProviderKeys(settings);
+  const args = core.buildEngineArgs({ engine, prompt, model, allowWrite: Boolean(allowWrite) });
+  const env = { ...process.env, ...core.providerEnv(keys) };
+  const startedAt = new Date();
 
   return new Promise((resolve) => {
     let output = '';
@@ -351,20 +457,47 @@ ipcMain.handle('cude:run', async (event, options) => {
       output += text;
       if (!event.sender.isDestroyed()) event.sender.send('cude:output', { kind, text });
     };
-    send('system', `$ muse ${args.slice(0, -1).join(' ')} "<tu petición>"\n`);
-    cudeProcess = spawn(binary, args, { cwd: root, env });
+    const shownArgs = args.slice(0, -1).join(' ');
+    send('system', `$ ${engine === 'claude-code' ? 'claude' : 'opencode'} ${shownArgs} "<tu petición>"
+`);
+    cudeProcess = spawnBinary(status.binary, args, { cwd: root, env });
     cudeProcess.stdout.on('data', (chunk) => send('stdout', chunk.toString()));
     cudeProcess.stderr.on('data', (chunk) => send('stderr', chunk.toString()));
-    cudeProcess.on('error', (error) => {
+    let finished = false;
+    const finish = async (code, spawnError) => {
+      if (finished) return;
+      finished = true;
       cudeProcess = null;
-      send('stderr', `\nNo se pudo arrancar Muse Code: ${error.message}\nInstálalo con: curl -fsSL https://dev.meta.ai/install.sh | sh\ny luego entra con: muse login\n`);
-      resolve({ ok: false, code: -1, output });
-    });
-    cudeProcess.on('close', (code) => {
-      cudeProcess = null;
-      send('system', `\n— Cude terminó (código ${code}) —\n`);
-      resolve({ ok: code === 0, code, output });
-    });
+      if (spawnError) {
+        send('stderr', `
+No se pudo arrancar ${status.label}: ${spawnError.message}
+`);
+      }
+      send('system', `
+— Cude terminó (código ${code}) —
+`);
+      let note = { ok: false, skipped: true, message: '' };
+      try {
+        note = await core.writeSessionNote({
+          vaultPath: settings.vaultPath,
+          date: startedAt,
+          engine,
+          model: model || '(por defecto del motor)',
+          project: root,
+          prompt: String(prompt),
+          output,
+          exitCode: code,
+          changedFiles: await changedFiles(root),
+          secretValues: Object.values(keys)
+        });
+      } catch (error) {
+        note = { ok: false, message: `No se pudo guardar la sesión en Obsidian: ${error.message || error}` };
+      }
+      if (note.message) send('system', `${note.message}\n`);
+      resolve({ ok: code === 0, code, output, engine, model, notePath: note.path || '', noteMessage: note.message || '' });
+    };
+    cudeProcess.on('error', (error) => finish(-1, error));
+    cudeProcess.on('close', (code) => finish(code == null ? -1 : code));
   });
 });
 
@@ -398,40 +531,76 @@ ipcMain.handle('git:info', async (_event, root) => {
 
 ipcMain.handle('settings:get', async () => {
   const settings = readSettings();
+  const savedKeys = {};
+  for (const provider of core.PROVIDERS) {
+    savedKeys[provider] = Boolean(settings.providerKeysEncrypted && settings.providerKeysEncrypted[provider]);
+  }
   return {
-    model: settings.model || 'muse-wonder-1.0',
-    effort: settings.effort || 'high',
-    contributorMode: Boolean(settings.contributorMode),
-    hasApiKey: Boolean(settings.apiKeyEncrypted),
+    engine: settings.engine,
+    opencodeModel: settings.opencodeModel,
+    claudeModel: settings.claudeModel,
+    freeModels: core.FREE_OPENCODE_MODELS,
+    savedKeys,
     ...publicVaultSettings(settings),
     lastVaultSyncStatus
   };
 });
 
-ipcMain.handle('settings:save', async (_event, incoming) => {
+ipcMain.handle('settings:save', async (_event, incoming = {}) => {
   const current = readSettings();
   const next = {
     ...current,
-    model: String(incoming.model || current.model || 'muse-wonder-1.0'),
-    effort: String(incoming.effort || current.effort || 'high'),
-    contributorMode: typeof incoming.contributorMode === 'boolean' ? incoming.contributorMode : Boolean(current.contributorMode),
-    apiKeyEncrypted: current.apiKeyEncrypted || '',
+    engine: incoming.engine ? core.normalizeEngine(incoming.engine) : current.engine,
+    opencodeModel: typeof incoming.opencodeModel === 'string' && incoming.opencodeModel.trim()
+      ? incoming.opencodeModel.trim() : current.opencodeModel,
+    claudeModel: typeof incoming.claudeModel === 'string' ? incoming.claudeModel.trim() : current.claudeModel,
+    providerKeysEncrypted: { ...(current.providerKeysEncrypted || {}) },
     vaultSyncEnabled: typeof incoming.vaultSyncEnabled === 'boolean' ? incoming.vaultSyncEnabled : current.vaultSyncEnabled,
     vaultPath: typeof incoming.vaultPath === 'string' ? incoming.vaultPath.trim() : current.vaultPath,
     vaultDrivePath: typeof incoming.vaultDrivePath === 'string' ? incoming.vaultDrivePath.trim() : current.vaultDrivePath,
     vaultSyncTime: typeof incoming.vaultSyncTime === 'string' ? parseSyncTime(incoming.vaultSyncTime).label : current.vaultSyncTime
   };
-  if (typeof incoming.apiKey === 'string' && incoming.apiKey.trim()) {
-    if (!safeStorage.isEncryptionAvailable()) {
-      throw new Error('macOS no dejó cifrar la clave en este equipo; usa mejor "muse login".');
+  if (incoming.providerKeys && typeof incoming.providerKeys === 'object') {
+    for (const provider of core.PROVIDERS) {
+      const value = incoming.providerKeys[provider];
+      if (typeof value === 'string' && value.trim()) {
+        if (!safeStorage.isEncryptionAvailable()) {
+          throw new Error('El sistema no dejó cifrar la clave en este equipo. Puedes seguir con los modelos gratuitos de OpenCode, sin clave.');
+        }
+        next.providerKeysEncrypted[provider] = safeStorage.encryptString(value.trim()).toString('base64');
+      }
     }
-    next.apiKeyEncrypted = safeStorage.encryptString(incoming.apiKey.trim()).toString('base64');
   }
-  if (incoming.clearApiKey) next.apiKeyEncrypted = '';
+  if (Array.isArray(incoming.clearProviderKeys)) {
+    for (const provider of incoming.clearProviderKeys) {
+      if (core.PROVIDERS.includes(provider)) delete next.providerKeysEncrypted[provider];
+    }
+  }
   writeSettings(next);
   vaultSyncRetryAt = 0;
   setTimeout(() => { checkVaultSyncSchedule('ajustes'); }, 500);
-  return { ok: true, hasApiKey: Boolean(next.apiKeyEncrypted), ...publicVaultSettings(next) };
+  const savedKeys = {};
+  for (const provider of core.PROVIDERS) savedKeys[provider] = Boolean(next.providerKeysEncrypted[provider]);
+  return {
+    ok: true, engine: next.engine, opencodeModel: next.opencodeModel,
+    claudeModel: next.claudeModel, savedKeys, ...publicVaultSettings(next)
+  };
+});
+
+ipcMain.handle('obsidian:quickNote', async (_event, note = {}) => {
+  const settings = readSettings();
+  const keys = decryptProviderKeys(settings);
+  try {
+    return await core.writeQuickNote({
+      vaultPath: settings.vaultPath,
+      source: ['Muse', 'Gemini', 'Claude', 'Cude'].includes(note.source) ? note.source : 'Muse',
+      title: note.title,
+      text: note.text,
+      secretValues: Object.values(keys)
+    });
+  } catch (error) {
+    return { ok: false, message: `No se pudo guardar la nota en Obsidian: ${error.message || error}` };
+  }
 });
 
 ipcMain.handle('vault:pickFolder', async (_event, kind) => {
